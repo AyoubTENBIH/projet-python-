@@ -1,0 +1,23 @@
+name: sublytic
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sublytic-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sublytic
+      POSTGRES_PASSWORD: sublytic
+      POSTGRES_DB: sublytic
+    ports:
+      - "5437:5432"
+    volumes:
+      - sublytic_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sublytic -d sublytic"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sublytic_pg:
