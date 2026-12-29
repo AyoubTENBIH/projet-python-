@@ -87,12 +87,68 @@ class PaymentOut(BaseModel):
 
 
 class MessageCreate(BaseModel):
-    text: str
+    text: str = Field(max_length=4096)
     sender: str = "admin"
+    live: bool = False
+
+
+class TemplateCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    category: str = "reminder"
+    message: str = Field(min_length=1, max_length=4096)
+
+
+class CampaignCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    message: str = Field(min_length=1, max_length=4096)
+    type: str = "reminder"
+    template_id: int | None = None
+    plan: str | None = None
+    status: str | None = None
+    subscriber_ids: list[int] = []
+    contact_ids: list[int] = []
+
+
+class CampaignLaunch(BaseModel):
+    live: bool = False
+
+
+class ContactCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    phone: str = Field(min_length=8, max_length=40)
+
+
+class ConversationUpdate(BaseModel):
+    summary: str | None = None
+    language: str | None = None
+    auto_reply: bool | None = None
+    opted_out: bool | None = None
+    handoff: str | None = None
+
+
+class AISettingsUpdate(BaseModel):
+    provider: str
+    model: str = ""
+    system_prompt: str = ""
+    context_window: int = Field(default=10, ge=2, le=50)
+    auto_reply: bool = False
+    api_key: str | None = None
+    api_base_url: str | None = None
+
+
+class WebhookEvent(BaseModel):
+    event: str
+    data: dict
+
+
+class AskTurn(BaseModel):
+    question: str = ""
+    answer: str = ""
 
 
 class AskRequest(BaseModel):
     question: str
+    history: list[AskTurn] = []
 
 
 class SimulateRequest(BaseModel):

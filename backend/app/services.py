@@ -4,7 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import HistoryEvent, Invoice, Payment, Subscriber
+from app.models import HistoryEvent, Invoice, Message, Payment, Subscriber
 
 
 ACTIVE_STATUSES = {"Active", "Expiring", "Reactivated"}
@@ -54,7 +54,10 @@ def load_subscriber(db: Session, subscriber_id: int) -> Subscriber | None:
 
 def subscriber_to_dict(subscriber: Subscriber) -> dict:
     history = sorted(subscriber.history, key=lambda item: (item.date, item.id))
-    messages = sorted(subscriber.messages, key=lambda item: (item.created_at, item.id))
+    messages = sorted(
+        (item for item in subscriber.messages if item.status not in {"queued", "cancelled"}),
+        key=lambda item: (item.created_at, item.id),
+    )
     return {
         "id": subscriber.id,
         "name": subscriber.name,
@@ -65,7 +68,19 @@ def subscriber_to_dict(subscriber: Subscriber) -> dict:
         "end": subscriber.end_date,
         "status": display_status(subscriber),
         "history": [{"date": item.date, "event": item.event} for item in history],
-        "messages": [{"from": item.sender, "text": item.text} for item in messages],
+        "messages": [message_to_dict(item) for item in messages],
+    }
+
+
+def message_to_dict(item: Message) -> dict:
+    return {
+        "id": item.id,
+        "from": item.sender,
+        "text": item.text,
+        "status": item.status,
+        "mode": item.mode,
+        "campaign_id": item.campaign_id,
+        "created_at": item.created_at,
     }
 
 

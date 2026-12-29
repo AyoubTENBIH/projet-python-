@@ -4,7 +4,9 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import HistoryEvent, Invoice, Message, Payment, Plan, Subscriber
+from app.ai import get_ai_settings
+from app.models import Conversation, HistoryEvent, Invoice, Message, MessageTemplate, Payment, Plan, Subscriber
+from app.whatsapp import remember
 
 
 PLANS = [
@@ -212,7 +214,8 @@ def seed_if_empty(db: Session) -> None:
         for day, event in item["history"]:
             db.add(HistoryEvent(subscriber_id=subscriber.id, date=day, event=event))
         for sender, text, created_at in item["messages"]:
-            db.add(Message(subscriber_id=subscriber.id, sender=sender, text=text, created_at=created_at))
+            status = "received" if sender == "client" else "sent"
+            db.add(Message(subscriber_id=subscriber.id, sender=sender, text=text, created_at=created_at, status=status))
         created.append(subscriber)
 
     for item in INVOICES:
@@ -234,3 +237,27 @@ def seed_if_empty(db: Session) -> None:
             ))
 
     db.commit()
+
+
+TEMPLATES = [
+    ("Rappel d'expiration", "reminder", "Bonjour {prenom}, votre abonnement {formule} expire le {expiration}. Renouvelez-le pour {prix}/mois afin de garder l'accès à vos cours."),
+    ("Bienvenue", "welcome", "Bienvenue sur SmartAbo {prenom} ! Votre accès {formule} est actif jusqu'au {expiration}."),
+    ("Retour des anciens abonnés", "promotion", "Bonjour {prenom}, de nouveaux cours vous attendent. Réactivez votre formule {formule} pour {prix}/mois."),
+    ("Newsletter mensuelle", "newsletter", "Bonjour {prenom}, découvrez les nouveautés du mois sur la plateforme SmartAbo."),
+]
+
+
+def seed_whatsapp(db: Session) -> None:
+    """Ajoute les modèles de messages, les réglages IA et les contextes de conversation."""
+    get_ai_settings(db)
+    if not db.scalar(select(MessageTemplate.id).limit(1)):
+        for name, category, message in TEMPLATES:
+            db.add(MessageTemplate(name=name, category=category, message=message))
+
+    known = set(db.scalars(select(Conversation.subscriber_id)).all())
+    messages = db.scalars(select(Message).order_by(Message.created_at, Message.id)).all()
+    for message in messages:
+        if message.subscriber_id and message.subscriber_id not in known:
+            remember(db, message.subscriber, message)
+    db.commit()
+

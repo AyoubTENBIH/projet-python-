@@ -1,8 +1,10 @@
 import Admin from './Admin';
+import WhatsApp from './WhatsApp';
+import SettingsPage from './Settings';
 import React, { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, NavLink, useNavigate, useParams, Navigate } from 'react-router-dom';
-import { LayoutDashboard, Users, CreditCard, ChartNoAxesCombined, Layers, MessageCircle, Sparkles, FileBarChart, Settings, HelpCircle, Bell, Plus, Download, ArrowUpRight, Menu, X, Send, Search, Activity, CalendarDays, LogOut } from 'lucide-react';
+import { LayoutDashboard, Users, CreditCard, ChartNoAxesCombined, Layers, MessageCircle, Sparkles, FileBarChart, Settings, HelpCircle, Bell, Plus, Download, ArrowUpRight, Menu, X, Search, Activity, CalendarDays, LogOut } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
 import { plans, planDetails as defaultPlanDetails, active, metrics, exportCSV } from './data';
 import { api } from './api';
@@ -74,7 +76,7 @@ function App() {
   const props = { rows, reminders, modal: setModal, period, setPeriod, connected, setConnected, notify, m, planDetails, refresh };
   return <div className="shell">
     <aside className={mobile ? 'open' : ''}>
-      <div className="brand"><span className="logo">S</span><div><b>Sublytic</b><small>Subscription Intelligence</small></div><button className="mobile" onClick={() => setMobile(false)}><X /></button></div>
+      <div className="brand"><span className="logo">S</span><div><b>SmartAbo</b><small>Smart Subscriptions</small></div><button className="mobile" onClick={() => setMobile(false)}><X /></button></div>
       <nav className="nav">
         <div className="navlabel">WORKSPACE</div>
         {nav.map(([name, I]) => <NavLink key={name} end to={'/' + slug(name)} onClick={() => setMobile(false)}><I size={19} />{name}</NavLink>)}
@@ -88,7 +90,7 @@ function App() {
     <main>
       <header>
         <button className="mobile" onClick={() => setMobile(true)}><Menu /></button>
-        <span className="crumb">Formation en ligne / <b>Sublytic</b></span>
+        <span className="crumb">Formation en ligne / <b>SmartAbo</b></span>
         <div className="actions">
           <select value={period} onChange={e => setPeriod(e.target.value)}><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option></select>
           <button onClick={() => go('/whatsapp')}><span className={'dot ' + (!connected ? 'off' : '')} /> WhatsApp</button>
@@ -109,7 +111,7 @@ function App() {
         <Route path="/whatsapp" element={<WhatsApp {...props} />} />
         <Route path="/ai-assistant" element={<AI {...props} />} />
         <Route path="/reports" element={<Reports {...props} />} />
-        <Route path="/settings" element={<section><h1>Settings</h1><div className="card">Workspace: Sublytic · Formation en ligne · Admin<br />Mode: API FastAPI · PostgreSQL</div></section>} />
+        <Route path="/settings" element={<SettingsPage notify={notify} />} />
         <Route path="*" element={<Navigate to="/overview" />} />
       </Routes>}
     </main>
@@ -202,69 +204,54 @@ function Cohorts({ rows }) {
   </section>
 }
 
-function WhatsApp({ rows, connected, setConnected, notify, refresh }) {
-  const [id, I] = useState(rows[0]?.id), [q, Q] = useState(''), [draft, D] = useState('');
-  useEffect(() => { if (!id && rows[0]) I(rows[0].id); }, [rows, id]);
-  const r = rows.find(x => x.id === id);
-  const send = async () => {
-    if (!r || !draft.trim() || !connected) return;
-    try {
-      await api.sendMessage(id, draft.trim());
-      D('');
-      await refresh();
-    } catch (err) {
-      notify(err.message);
-    }
-  };
-  return <section className="whatsapp page-fill">
-    <Head title="WhatsApp Center" sub="Local conversation demo."><button onClick={() => setConnected(!connected)}>{connected ? 'Disconnect' : 'Connect demo'}</button></Head>
-    <div className="card"><p>Session: {connected ? 'Connected (demo)' : 'Disconnected'}</p></div>
-    <div className="inbox card">
-      <div className="inbox-list">
-        <h2>Conversations</h2>
-        <input placeholder="Search…" value={q} onChange={e => Q(e.target.value)} />
-        <div className="conversation-list">{rows.filter(x => x.name.toLowerCase().includes(q.toLowerCase())).map(x => <button className={'conversation' + (x.id === id ? ' active' : '')} key={x.id} onClick={() => { I(x.id); D('') }}><span className="avatar sm">{initials(x.name)}</span><div><b>{x.name}</b><small>{x.messages.at(-1)?.text || 'No messages'}</small></div></button>)}</div>
-      </div>
-      <div className="inbox-chat">
-        <h2>{r?.name}</h2>
-        <div className="messages">{r?.messages.map((m, i) => <p key={i} className={'bubble ' + m.from}>{m.text}</p>)}</div>
-        <button disabled={!connected} onClick={() => D(`Bonjour ${r?.name}, votre abonnement ${r?.plan} expire le ${fmt(r?.end)}. Comment puis-je vous aider ?`)}><Sparkles size={16} /> AI Reply (demo)</button>
-        <form onSubmit={e => { e.preventDefault(); send() }} className="actions"><input value={draft} onChange={e => D(e.target.value)} placeholder="Review and edit reply…" /><button className="primary" disabled={!connected || !draft.trim()}><Send size={16} /> Send</button></form>
-      </div>
-      <div className="inbox-client">
-        <h2>Client</h2>
-        <p>{r?.name}</p>
-        <p>{r?.phone}</p>
-        <p>{r?.plan} · {r?.status}</p>
-        <p>Expires {fmt(r?.end)}</p>
-      </div>
-    </div>
-  </section>
-}
-
 function AI({ m, notify }) {
-  const [q, Q] = useState(''), [msgs, M] = useState([]);
+  const [q, Q] = useState(''), [msgs, M] = useState([]), [busy, setBusy] = useState(false), [config, setConfig] = useState(null);
+  const log = useRef(null);
+  useEffect(() => { api.aiSettings().then(setConfig).catch(() => {}); }, []);
+  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [msgs, busy]);
   const ask = async s => {
-    if (!s.trim()) return;
+    const question = s.trim();
+    if (!question || busy) return;
+    setBusy(true);
+    Q('');
     try {
-      const result = await api.ask(s);
+      const result = await api.ask(question, msgs.map(x => ({ question: x.q, answer: x.a })));
       M(old => [...old, { q: result.question, a: result.answer }]);
-      Q('');
     } catch (err) {
       notify(err.message);
+      Q(question);
     }
+    setBusy(false);
   };
+  const ready = !!config?.configured;
   return <section className="page-fill">
-    <Head title="Sublytic AI" sub="Your intelligent retention assistant" />
-    <div className="charts">
-      <div className="card">
-        <h2>Conversation</h2>
-        <p>Based on your subscription data · Demo</p>
-        <div className="chat-log">{msgs.map((x, i) => <div key={i}><b>{x.q}</b><p>{x.a}</p></div>)}</div>
-        {['Analyze my retention performance.', 'Which customers are at risk of churn?', 'How can I improve retention?'].map(s => <button className="suggest" key={s} onClick={() => ask(s)}>{s}</button>)}
-        <form onSubmit={e => { e.preventDefault(); ask(q) }}><input placeholder="Ask a question…" value={q} onChange={e => Q(e.target.value)} /><button className="primary">Send</button></form>
+    <Head title="SmartAbo AI" sub="Discutez avec l’assistant. Il répond à partir de vos données d’abonnement." />
+    <div className="charts ai-layout">
+      <div className="card ai-chat">
+        <div className="ai-chat-head">
+          <h2>Chat</h2>
+          <small>{ready ? `${config.provider} · ${config.model || 'modèle par défaut'}` : 'Configurez l’API IA dans Settings.'}</small>
+        </div>
+        <div className="chat-log" ref={log}>
+          {msgs.length === 0 && !busy && <p className="list-empty">Bonjour. Posez une question sur les abonnés, les formules, les expirations ou les paiements.</p>}
+          {msgs.map((x, i) => <div className="ai-turn" key={i}>
+            <div className="ai-msg user">{x.q}</div>
+            <div className="ai-msg ai">{x.a}</div>
+          </div>)}
+          {busy && <div className="ai-msg ai pending">L’assistant consulte vos données…</div>}
+        </div>
+        <div className="ai-suggests">{['Analyse la rétention actuelle.', 'Quels abonnés risquent de résilier ?', 'Comment améliorer la rétention ?'].map(s => <button type="button" key={s} disabled={busy || !ready} onClick={() => ask(s)}>{s}</button>)}</div>
+        <form className="ai-compose" onSubmit={e => { e.preventDefault(); ask(q) }}>
+          <input placeholder="Écrire un message…" value={q} disabled={busy || !ready} onChange={e => Q(e.target.value)} />
+          <button className="primary" disabled={busy || !ready || !q.trim()}>Envoyer</button>
+        </form>
       </div>
-      <div className="card insight"><h2>Context Panel</h2><p>{m.total} subscribers</p><p>{m.act} active · {m.churn} churned</p><p>Snapshot: December 2026</p></div>
+      <div className="card insight">
+        <h2>Données utilisées</h2>
+        <p>{m.total} abonnés</p>
+        <p>{m.act} actifs · {m.churn} résiliés</p>
+        <p>Formules, expirations et restes à payer lus depuis PostgreSQL à chaque message.</p>
+      </div>
     </div>
   </section>
 }
@@ -297,7 +284,7 @@ function Modal({ value, close, rows, reminders = [], notify, refresh, planDetail
     }
   };
   const info = planDetails[plan] || defaultPlanDetails[plan];
-  return <div className="overlay" onClick={close}><div className="dialog card" onClick={e => e.stopPropagation()}><button className="close" onClick={close}><X size={18} /></button>{['add', 'manage'].includes(value.type) ? <form onSubmit={submit}><h2>{value.type === 'add' ? 'Add Subscriber' : 'Manage Subscription'}</h2>{value.type === 'add' ? <><label>Name<input required value={name} onChange={e => N(e.target.value)} /></label><label>Email<input type="email" required value={email} onChange={e => E(e.target.value)} /></label><label>Phone<input required value={phone} onChange={e => P(e.target.value)} /></label></> : <><p>{r?.name}</p><label>Action<select value={action} onChange={e => A(e.target.value)}>{['Change Plan', 'Renew', 'Cancel Subscription'].map(a => <option key={a}>{a}</option>)}</select></label></>}<label>Plan<select value={plan} onChange={e => L(e.target.value)}>{plans.map(p => <option key={p}>{p}</option>)}</select></label><p className="plan-info">{info.description} · {info.price} DH / mois</p><label>Expiration<input required type="date" value={end} onChange={e => D(e.target.value)} /></label><div className="actions"><button type="button" onClick={close}>Cancel</button><button className="primary">Confirm</button></div></form> : value.type === 'notifications' ? <><h2>Notifications</h2><p>{reminders.length ? `${reminders.length} abonnement${reminders.length > 1 ? 's' : ''} expire${reminders.length > 1 ? 'nt' : ''} dans les 7 jours.` : 'Aucune expiration proche.'}</p><div className="notice-list">{reminders.map(item => <button className="notice-item" key={item.id} onClick={() => { close(); go('/subscribers/' + item.id); }}><span className="avatar sm">{initials(item.name)}</span><div><b>{item.name}</b><small>Expire le {fmt(item.end)} · {item.reminder || '7 days before'}</small></div></button>)}</div><button onClick={close}>Close</button></> : <><h2>Help & Support</h2><p>Sublytic demo: use the sidebar to explore your workspace.</p><button onClick={close}>Close</button></>}</div></div>
+  return <div className="overlay" onClick={close}><div className="dialog card" onClick={e => e.stopPropagation()}><button className="close" onClick={close}><X size={18} /></button>{['add', 'manage'].includes(value.type) ? <form onSubmit={submit}><h2>{value.type === 'add' ? 'Add Subscriber' : 'Manage Subscription'}</h2>{value.type === 'add' ? <><label>Name<input required value={name} onChange={e => N(e.target.value)} /></label><label>Email<input type="email" required value={email} onChange={e => E(e.target.value)} /></label><label>Phone<input required value={phone} onChange={e => P(e.target.value)} /></label></> : <><p>{r?.name}</p><label>Action<select value={action} onChange={e => A(e.target.value)}>{['Change Plan', 'Renew', 'Cancel Subscription'].map(a => <option key={a}>{a}</option>)}</select></label></>}<label>Plan<select value={plan} onChange={e => L(e.target.value)}>{plans.map(p => <option key={p}>{p}</option>)}</select></label><p className="plan-info">{info.description} · {info.price} DH / mois</p><label>Expiration<input required type="date" value={end} onChange={e => D(e.target.value)} /></label><div className="actions"><button type="button" onClick={close}>Cancel</button><button className="primary">Confirm</button></div></form> : value.type === 'notifications' ? <><h2>Notifications</h2><p>{reminders.length ? `${reminders.length} abonnement${reminders.length > 1 ? 's' : ''} expire${reminders.length > 1 ? 'nt' : ''} dans les 7 jours.` : 'Aucune expiration proche.'}</p><div className="notice-list">{reminders.map(item => <button className="notice-item" key={item.id} onClick={() => { close(); go('/subscribers/' + item.id); }}><span className="avatar sm">{initials(item.name)}</span><div><b>{item.name}</b><small>Expire le {fmt(item.end)} · {item.reminder || '7 days before'}</small></div></button>)}</div><button onClick={close}>Close</button></> : <><h2>Help & Support</h2><p>SmartAbo : utilisez le menu pour parcourir votre espace.</p><button onClick={close}>Close</button></>}</div></div>
 }
 
 createRoot(document.getElementById('root')).render(<BrowserRouter><App /></BrowserRouter>);

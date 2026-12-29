@@ -55,7 +55,7 @@ def export_csv(db: Session = Depends(get_db)):
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=sublytic.csv"},
+        headers={"Content-Disposition": "attachment; filename=smartabo.csv"},
     )
 
 
@@ -122,15 +122,14 @@ def simulate(payload: SimulateRequest, db: Session = Depends(get_db)):
 
 @router.post("/ai/ask")
 def ask(payload: AskRequest, db: Session = Depends(get_db)):
+    from app.ai import ask_assistant
+
     question = payload.question.strip()
     if not question:
         raise HTTPException(400, "La question est vide")
-    subscribers = db.scalars(select(Subscriber)).all()
-    stats = metrics(subscribers)
-    basic_churned = sum(1 for item in subscribers if item.plan == "Basic" and display_status(item) == "Churned")
-    answer = (
-        f"Formation en ligne — Calculated snapshot: {stats['churned']} of {stats['total']} subscribers are churned; "
-        f"{basic_churned} churned subscribers are on Basic. Recommendation (demo): review cancellation reasons "
-        f"and consider a targeted renewal offer. This is a local template, not an external AI response."
-    )
+    try:
+        answer = ask_assistant(db, question, [item.model_dump() for item in payload.history[-6:]])
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    db.commit()
     return {"question": question, "answer": answer, "snapshot": str(date.today())}
